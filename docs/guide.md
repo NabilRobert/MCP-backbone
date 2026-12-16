@@ -234,7 +234,7 @@ everywhere.
 | Argon2 | A slow, memory-hard password hash. Older scrypt hashes are upgraded at login. | `app/auth/security.py: hash_password` |
 | CSRF | A trick where another site makes your browser submit a form. Every console form carries a token to stop it. | `app/console/csrf.py: verify_csrf` |
 | Session cookie | The signed cookie that remembers a console login. | `app/main.py`, `app/console/auth.py: log_in` |
-| Throttle | Per-IP limits on failed logins, failed signups and demo signups. Login and signup attempts are counted before they're checked, so parallel guesses can't pass the limit. | `app/console/throttle.py: claim_attempt` |
+| Throttle | Per-IP limits on failed logins, failed signups and demo signups. Login attempts, signup attempts and demo signups are counted before they're checked, so requests sent all at once can't pass the limit. | `app/console/throttle.py: claim_attempt` |
 | Invite code | A single-use code that lets someone connect their own database at signup. | `app/auth/signup.py: create_invite` |
 | Alembic migration | A versioned script that changes the bookkeeping database's tables. | `migrations/versions/` |
 | Span, trace | OpenTelemetry's record of one timed step (span) and a whole request (trace). Off unless an endpoint is set. | `app/tracing.py: stage` |

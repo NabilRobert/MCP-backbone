@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import ThrottleEvent
 
 LOGIN = "login"  # failed console logins and failed signups
-DEMO_SIGNUP = "demo_signup"  # successful demo signups
+DEMO_SIGNUP = "demo_signup"  # demo signups, claimed before the account is made
 
 _RETENTION = datetime.timedelta(days=1)  # the longest window any bucket uses
 
@@ -44,12 +44,6 @@ async def _count(session: AsyncSession, bucket: str, client_ip: str, window_seco
             )
         )
     ).scalar_one()
-
-
-async def is_blocked(
-    session: AsyncSession, bucket: str, client_ip: str, max_events: int, window_seconds: int
-) -> bool:
-    return await _count(session, bucket, client_ip, window_seconds) >= max_events
 
 
 async def claim_attempt(
