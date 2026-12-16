@@ -5,7 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import Workspace
 from app.config import settings
 from app.query.models import QueryExecution
-from app.query.service import run_query
+from app.query.service import AUDIT_CUT_MARK, run_query
+from app.query.validation import MAX_SQL_LENGTH
 
 pytestmark = pytest.mark.asyncio
 
@@ -79,6 +80,20 @@ async def test_multi_statement_is_rejected(
     result = await run_query(db_session, workspace, "select 1; select 2;")
 
     assert result["status"] == "rejected"
+
+
+async def test_the_audit_log_keeps_only_the_start_of_an_over_long_query(
+    db_session: AsyncSession, seeded_workspace: tuple[Workspace, str]
+) -> None:
+    workspace, _ = seeded_workspace
+    over_long = "select 1" + " " * (MAX_SQL_LENGTH * 10)
+
+    result = await run_query(db_session, workspace, over_long)
+
+    assert result["status"] == "rejected"
+    execution = await _last_execution(db_session)
+    assert execution.query_text.startswith("select 1")
+    assert len(execution.query_text) <= MAX_SQL_LENGTH + len(AUDIT_CUT_MARK)
 
 
 async def test_successful_query_records_cost_estimate(
