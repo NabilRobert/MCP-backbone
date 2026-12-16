@@ -218,7 +218,7 @@ everywhere.
 | Statement timeout | A Postgres setting that kills a query after N seconds. Set per transaction with `SET LOCAL`. | `app/query/service.py: _run_with_retry` |
 | `READ ONLY` transaction | Postgres refuses every write in it, even from a `SECURITY DEFINER` function. | `app/db.py: create_target_engine` |
 | Read-only role | A database login that can only `SELECT`. A second guard behind the transaction. | `scripts/provision_readonly_role.py` |
-| Row cap, byte cap | At most 200 rows and 1 MB go back to the model, and a text value over 10 KB is shortened; a cut result says so with a note. | `app/query/result_cap.py: fetch_capped` |
+| Row cap, byte cap | At most 200 rows and 1 MB go back to the model, and a text value over 10 KB is shortened; a cut result says so with a note. `sample_rows` is cut to the same caps, but returns only rows, so without a note. | `app/query/result_cap.py: fetch_capped` |
 | Length ceiling | `repeat()`, `lpad()` and `rpad()` may build at most 1,000 characters, given as a plain number, so one call can't build a huge string. | `app/query/validation.py: MAX_GENERATED_LENGTH` |
 | Rate limit | At most N calls per workspace per hour. A fixed window: the count resets when the hour is up. Counted in the database. | `app/auth/rate_limit.py: check_and_increment` |
 | Audit log | One `QueryExecution` row per attempt, refused or not. The console shows it. | `app/query/service.py: write_audit` |

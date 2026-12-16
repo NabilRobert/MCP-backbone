@@ -10,7 +10,7 @@ import uuid
 from typing import Any
 
 import anyio
-from sqlalchemy import inspect, select, text
+from sqlalchemy import inspect, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Inspector
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from app.auth.models import Workspace
 from app.auth.rate_limit import RateLimitExceeded, allowance, check_and_increment
 from app.config import settings
 from app.query.models import DataSourceConnection, SchemaCache
+from app.query.result_cap import fetch_capped
 from app.query.service import (
     QueryOutcome,
     audit_cancelled,
@@ -157,15 +158,13 @@ async def _read_rows(connection_url: str, table_name: str, limit: int) -> list[d
     # raw, unchecked input. Escaping any stray quote characters in the
     # name is an extra layer of care on top of that check, not the
     # only thing keeping this safe.
+    # The limit is an int the caller clamped, so it goes in as a literal.
+    # The rows are cut to the same byte caps as run_query's (result_cap.py),
+    # since one table of big text values could otherwise fill the memory.
     quoted_name = table_name.replace('"', '""')
     async with connect_to_target(connection_url) as conn:
-        result = await conn.execute(
-            text(f'SELECT * FROM "{quoted_name}" LIMIT :limit'), {"limit": limit}
-        )
-        return [
-            dict(row._mapping)  # pyright: ignore[reportPrivateUsage]
-            for row in result
-        ]
+        capped = await fetch_capped(conn, f'SELECT * FROM "{quoted_name}" LIMIT {int(limit)}')
+    return capped.rows
 
 
 async def sample_rows(
