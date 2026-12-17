@@ -81,7 +81,9 @@ sequenceDiagram
    request ends here as `rejected`. The count is one database upsert,
    so two requests arriving together share one counter.
 6. **Is the SQL safe?** `app/query/service.py: _validate` calls
-   `app/query/validation.py: validate_and_normalize`. It parses the SQL
+   `app/query/validation.py: validate_and_normalize`. It refuses SQL over
+   20,000 characters without parsing it, since parsing holds up every
+   other request. Then it parses the SQL
    with sqlglot and requires exactly one `SELECT` (or `SELECT`s joined by
    `UNION`, `INTERSECT` or `EXCEPT`), with no write hidden anywhere
    inside it, no row lock (`FOR UPDATE`) and no unknown functions. It adds
@@ -218,7 +220,8 @@ everywhere.
 | Statement timeout | A Postgres setting that kills a query after N seconds. Set per transaction with `SET LOCAL`. | `app/query/service.py: _run_with_retry` |
 | `READ ONLY` transaction | Postgres refuses every write in it, even from a `SECURITY DEFINER` function. | `app/db.py: create_target_engine` |
 | Read-only role | A database login that can only `SELECT`. A second guard behind the transaction. | `scripts/provision_readonly_role.py` |
-| Row cap, byte cap | At most 200 rows and 1 MB go back to the model, and a text value over 10 KB is shortened; a cut result says so with a note. | `app/query/result_cap.py: fetch_capped` |
+| Row cap, byte cap | At most 200 rows and 1 MB go back to the model, and a text value over 10 KB is shortened; a cut result says so with a note. `sample_rows` is cut to the same caps, but returns only rows, so without a note. | `app/query/result_cap.py: fetch_capped` |
+| SQL length cap | SQL over 20,000 characters is refused before parsing, and the audit log keeps only its first 20,000. | `app/query/validation.py: MAX_SQL_LENGTH` |
 | Length ceiling | `repeat()`, `lpad()` and `rpad()` may build at most 1,000 characters, given as a plain number, so one call can't build a huge string. | `app/query/validation.py: MAX_GENERATED_LENGTH` |
 | Rate limit | At most N calls per workspace per hour. A fixed window: the count resets when the hour is up. Counted in the database. | `app/auth/rate_limit.py: check_and_increment` |
 | Audit log | One `QueryExecution` row per attempt, refused or not. The console shows it. | `app/query/service.py: write_audit` |
@@ -234,7 +237,7 @@ everywhere.
 | Argon2 | A slow, memory-hard password hash. Older scrypt hashes are upgraded at login. | `app/auth/security.py: hash_password` |
 | CSRF | A trick where another site makes your browser submit a form. Every console form carries a token to stop it. | `app/console/csrf.py: verify_csrf` |
 | Session cookie | The signed cookie that remembers a console login. | `app/main.py`, `app/console/auth.py: log_in` |
-| Throttle | Per-IP limits on failed logins, failed signups and demo signups. Login and signup attempts are counted before they're checked, so parallel guesses can't pass the limit. | `app/console/throttle.py: claim_attempt` |
+| Throttle | Per-IP limits on failed logins, failed signups and demo signups. Login attempts, signup attempts and demo signups are counted before they're checked, so requests sent all at once can't pass the limit. | `app/console/throttle.py: claim_attempt` |
 | Invite code | A single-use code that lets someone connect their own database at signup. | `app/auth/signup.py: create_invite` |
 | Alembic migration | A versioned script that changes the bookkeeping database's tables. | `migrations/versions/` |
 | Span, trace | OpenTelemetry's record of one timed step (span) and a whole request (trace). Off unless an endpoint is set. | `app/tracing.py: stage` |

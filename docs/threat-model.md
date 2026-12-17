@@ -135,6 +135,10 @@ only build up to 1,000 characters, given as a plain number
 (`app/query/validation.py: MAX_GENERATED_LENGTH`), and the result is cut
 at 200 rows, 1 MB in all and 10 KB per text value
 (`app/query/result_cap.py`), with `truncated` and a note when it is.
+`sample_rows` is cut to the same caps (its answer is rows only, so it has no note).
+The SQL text itself is capped at 20,000 characters, checked before
+parsing (`app/query/validation.py: MAX_SQL_LENGTH`): parsing runs on the
+event loop, and a 1.3 MB `IN` list held every other request for 2.7 s.
 **Residual:** a value arrives from Postgres whole before it can be cut,
 and a query can still grow one by aggregating, as in `string_agg` over a
 long `generate_series`. That is bounded by the 5-second statement

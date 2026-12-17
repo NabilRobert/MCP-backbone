@@ -50,6 +50,12 @@ ALLOWED_ANONYMOUS_FUNCTIONS: frozenset[str] = frozenset(
 # column or an expression could be any size.
 MAX_GENERATED_LENGTH = 1_000
 
+# The longest SQL text accepted, in characters. Parsing runs on the event
+# loop, so its time is every caller's wait: a 1.3 MB query (an IN list of
+# 200,000 numbers) took about 2.7 s to parse, and 20,000 characters take
+# about 0.05 s. The longest query in the benchmarks is under 1,000.
+MAX_SQL_LENGTH = 20_000
+
 # If a query doesn't already say how many rows to return, we cap it at
 # this many -- stops one accidental "give me everything" query from
 # pulling back millions of rows.
@@ -72,6 +78,13 @@ def validate_and_normalize(sql: str) -> str:
     (guaranteed to have a row limit) that's actually safe to run. If any
     check fails, raises QueryRejected and never returns -- the caller
     never gets a "maybe safe" answer, only "safe" or "rejected"."""
+
+    # Check 0: is it short enough to parse? (see MAX_SQL_LENGTH)
+    if len(sql) > MAX_SQL_LENGTH:
+        raise QueryRejected(
+            f"the query is {len(sql):,} characters long; the most allowed is "
+            f"{MAX_SQL_LENGTH:,}. Shorten it, for example with a join instead of a long IN list"
+        )
 
     # Check 1: can this even be understood as SQL at all? sqlglot is a
     # library that reads SQL text and turns it into a structured,

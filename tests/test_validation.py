@@ -1,5 +1,6 @@
 import pytest
 
+from app.query import validation
 from app.query.validation import QueryRejected, validate_and_normalize
 
 
@@ -210,3 +211,26 @@ def test_a_string_built_longer_than_the_ceiling_is_rejected(sql: str) -> None:
 )
 def test_short_padding_and_repeats_are_allowed(sql: str) -> None:
     validate_and_normalize(sql)
+
+
+def _in_list_query(items: int) -> str:
+    return "select * from t where id in (" + ",".join(str(i) for i in range(items)) + ")"
+
+
+def test_a_query_over_the_length_cap_is_rejected_before_parsing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Parsing 200,000 IN-list items held the event loop for about 2.7 s."""
+
+    def parse_not_allowed(*args: object, **kwargs: object) -> None:
+        raise AssertionError("an over-long query reached the parser")
+
+    monkeypatch.setattr(validation.sqlglot, "parse", parse_not_allowed)
+    with pytest.raises(QueryRejected, match="characters long"):
+        validate_and_normalize(_in_list_query(200_000))
+
+
+def test_a_query_at_the_length_cap_is_still_checked() -> None:
+    sql = "select 1"
+    at_the_cap = sql + " " * (validation.MAX_SQL_LENGTH - len(sql))
+    assert validate_and_normalize(at_the_cap) == "SELECT 1 LIMIT 1000"

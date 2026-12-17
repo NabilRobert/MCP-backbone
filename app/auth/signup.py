@@ -15,6 +15,7 @@ import datetime
 import logging
 import re
 import secrets
+import uuid
 from dataclasses import dataclass, field
 
 import asyncpg  # pyright: ignore[reportMissingTypeStubs] -- asyncpg ships no stubs
@@ -44,6 +45,7 @@ COULD_NOT_CONNECT = (
 
 MIN_PASSWORD_LENGTH = 12
 CONNECT_TIMEOUT_SECONDS = 10
+DEMO_SIGNUP_WINDOW_SECONDS = 24 * 60 * 60  # the per-network cap is per day
 _USERNAME = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 
 
@@ -150,20 +152,25 @@ def _connect_failure_reason(exc: Exception) -> str:
     return f"could not connect to that database: {message}"
 
 
-async def _check_demo_capacity(
+async def _claim_demo_slot(
     session: AsyncSession, client_ip: str, now: datetime.datetime
-) -> None:
-    """Raises SignupError if demo signups are off, or this network or the
-    whole server has used up today's demo accounts."""
+) -> uuid.UUID:
+    """Takes one of today's demo accounts for this network and returns the
+    claim, to give back if the signup then fails. Raises SignupError if
+    demo signups are off, or this network or the whole server has used up
+    today's demo accounts. The network's slot is claimed before anything
+    is checked (throttle.claim_attempt), so signups sent all at once can't
+    all pass the check before any of them is recorded."""
     if not settings.demo_signups_enabled:
         raise SignupError("Signup currently needs an invite code.")
-    if await throttle.is_blocked(
+    slot = await throttle.claim_attempt(
         session,
         throttle.DEMO_SIGNUP,
         client_ip,
         settings.demo_signups_per_ip_per_day,
-        24 * 60 * 60,
-    ):
+        DEMO_SIGNUP_WINDOW_SECONDS,
+    )
+    if slot is None:
         raise SignupError("Too many demo accounts from your network today. Try again tomorrow.")
     created_today = (
         await session.execute(
@@ -174,9 +181,11 @@ async def _check_demo_capacity(
         )
     ).scalar_one()
     if created_today >= settings.demo_signups_per_day:
+        await throttle.forget(session, slot)
         raise SignupError(
             "The demo is full for today. Try again tomorrow, or ask for an invite code."
         )
+    return slot
 
 
 async def _sign_up_demo(
@@ -189,18 +198,18 @@ async def _sign_up_demo(
     someone mass-creating accounts to multiply the per-workspace rate
     limits, so demo signups are capped per client IP and in total, per
     day."""
-    await _check_demo_capacity(session, client_ip, now)
+    slot = await _claim_demo_slot(session, client_ip, now)
     try:
         workspace, api_key = await create_workspace(session, spec, now)
         await session.commit()
     except (IntegrityError, UsernameTaken) as exc:
         await session.rollback()
+        await throttle.forget(session, slot)
         raise SignupError("That username is taken.") from exc
     except BaseException:
         await session.rollback()
+        await throttle.forget(session, slot)
         raise
-
-    await throttle.record(session, throttle.DEMO_SIGNUP, client_ip)
     return SignupResult(workspace=workspace, api_key=api_key)
 
 

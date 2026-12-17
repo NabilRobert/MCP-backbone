@@ -35,7 +35,7 @@ from app.query.target import (
     get_data_source,
     is_connection_failure,
 )
-from app.query.validation import QueryRejected, validate_and_normalize
+from app.query.validation import MAX_SQL_LENGTH, QueryRejected, validate_and_normalize
 from app.tracing import DB_ATTRIBUTES, mark_failed, stage
 
 MAX_ATTEMPTS = 2
@@ -43,6 +43,8 @@ RETRY_BACKOFF_SECONDS = 0.5
 
 # Audited when the caller gives up while its query is running.
 QUERY_CANCELLED = "the request was cancelled before the query finished"
+# Ends an audited query text that was cut (see _shorten_for_audit).
+AUDIT_CUT_MARK = " [cut: over the length limit]"
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,14 @@ def target_failure_outcome(exc: QueryExecutionError) -> QueryOutcome:
     longer decrypts, say), rejected if the address is refused."""
     status = "errored" if isinstance(exc, TargetUnreachable) else "rejected"
     return QueryOutcome(status=status, error=str(exc))
+
+
+def _shorten_for_audit(sql: str) -> str:
+    """Only an over-long query, which the validator refuses unparsed, is
+    cut: the audit log mustn't store megabytes for each refused call."""
+    if len(sql) <= MAX_SQL_LENGTH:
+        return sql
+    return sql[:MAX_SQL_LENGTH] + AUDIT_CUT_MARK
 
 
 async def write_audit(
@@ -92,7 +102,7 @@ async def write_audit(
             QueryExecution(
                 workspace_id=data_source.workspace_id,
                 data_source_connection_id=data_source.id,
-                query_text=sql,
+                query_text=_shorten_for_audit(sql),
                 status=outcome.status,
                 cost_estimate=outcome.cost,
                 rejection_reason=outcome.error,
