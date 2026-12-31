@@ -9,6 +9,8 @@ a data-loss bug.
 invite needed). Install the Claude Code plugin and ask Claude about a
 sample database ([how](#use-it)).
 
+![Claude Code using the plugin to answer "What are the 3 most rented films?" against the demo database](app/console/static/demo/step1.gif)
+
 **Stack:** Python 3.12, FastAPI, the MCP Python SDK (Streamable HTTP),
 SQLAlchemy (async) with asyncpg, sqlglot, PostgreSQL 16, Alembic. The
 console is server-rendered Jinja2 with a little TypeScript. Deployed on a
@@ -41,6 +43,7 @@ might fail:
 3. **Cost check:** `EXPLAIN` estimates the cost before anything runs, and
    expensive queries are rejected.
 4. **Execution limits:** a statement timeout, and results capped at 200 rows and 1 MB.
+   SQL over 20,000 characters is refused before it is parsed.
 5. **The database itself:** every transaction is `READ ONLY`, and where
    possible the login is a read-only role too. Each covers a gap the other
    has (see the [threat model](docs/threat-model.md)).
@@ -86,12 +89,14 @@ One process serves the console (`/console`), the MCP endpoint (`/mcp/`) and
 `/healthz`. Invite someone with
 `uv run python -m scripts.create_invite --note "<who it's for>"`.
 
-Running the tests (they need a disposable Postgres that can create roles)
-and turning on tracing: [the guide](docs/guide.md#tests-tracing-and-local-development).
+> [!NOTE]
+> Running the tests (they need a disposable Postgres that can create roles)
+> and turning on tracing: [the guide](docs/guide.md#tests-tracing-and-local-development).
 
 ## Layout
 
 ```
+app/main.py     the one FastAPI app: mounts the console, the MCP endpoint and /healthz
 app/auth/       workspaces, API keys, console logins, signup, rate limits
 app/query/      validation, cost check, execution, address guard, audit log
 app/console/    the web console
@@ -104,6 +109,7 @@ plugin/         the Claude Code plugin (MCP registration + query skill)
 deploy/         deployment files and the runbook
 scripts/        operator CLIs: invites, seeding, datasets, benchmark
 docs/           architecture, threat model, results, build log, planning
+.github/        CI: ruff, pyright, pytest on Postgres, gitleaks, tsc
 ```
 
 ## Docs
@@ -112,6 +118,7 @@ docs/           architecture, threat model, results, build log, planning
   a glossary, and where to change things.
 - [Architecture](docs/architecture.md), and the [decisions and plans](docs/planning/README.md) behind it.
 - [Threat model](docs/threat-model.md), with [red-team results](docs/red-team.md).
+- [Benchmark](docs/benchmark.md): how accurately AI models answer through it.
 - [Build log](docs/journey.md): what broke, and what it taught.
 
 ## License
